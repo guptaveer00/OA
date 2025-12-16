@@ -20,18 +20,9 @@ except ImportError:
 
 
 class KalshiAPI:
-    """Client for Kalshi API with RSA-PSS authentication."""
-    
     BASE_URL = "https://api.elections.kalshi.com"
     
     def __init__(self, api_key_id: str, private_key_pem: str):
-        """
-        Initialize Kalshi API client.
-        
-        Args:
-            api_key_id: The API key ID
-            private_key_pem: RSA private key in PEM format
-        """
         self.api_key_id = api_key_id
         self.private_key = serialization.load_pem_private_key(
             private_key_pem.encode(),
@@ -40,17 +31,6 @@ class KalshiAPI:
         )
     
     def _generate_signature(self, path: str, method: str, body: str = "") -> str:
-        """
-        Generate RSA-PSS signature for Kalshi API authentication.
-        
-        Args:
-            path: API endpoint path
-            method: HTTP method (GET, POST, etc.)
-            body: Request body (empty string for GET requests)
-        
-        Returns:
-            Base64-encoded signature
-        """
         timestamp = str(int(time.time()))
         message = f"{method}\n{path}\n{timestamp}\n{body}"
         
@@ -66,17 +46,6 @@ class KalshiAPI:
         return base64.b64encode(signature).decode()
     
     def _make_request(self, endpoint: str, method: str = "GET", params: Optional[Dict] = None) -> Dict:
-        """
-        Make authenticated request to Kalshi API.
-        
-        Args:
-            endpoint: API endpoint path
-            method: HTTP method
-            params: Query parameters
-        
-        Returns:
-            JSON response as dictionary
-        """
         url = f"{self.BASE_URL}{endpoint}"
         body = ""
         path_for_signature = endpoint
@@ -96,27 +65,16 @@ class KalshiAPI:
         return response.json()
     
     def get_all_markets(self) -> Iterator[Dict]:
-        """
-        Retrieve all active markets from Kalshi, handling pagination.
-        
-        Yields:
-            Normalized market dictionaries
-        """
         cursor = None
         limit = 200
         
         while True:
-            params = {
-                "limit": limit,
-                "status": "open"  # Only get active/open markets
-            }
-            
+            params = {"limit": limit, "status": "open"}
             if cursor:
                 params["cursor"] = cursor
             
             try:
                 response = self._make_request("/trade-api/v2/markets", params=params)
-                
                 markets = response.get("markets", [])
                 if not markets:
                     break
@@ -124,25 +82,13 @@ class KalshiAPI:
                 for market in markets:
                     yield self._normalize_kalshi_market(market)
                 
-                # Check for pagination - Kalshi uses 'cursor' or 'next_cursor'
                 cursor = response.get("cursor") or response.get("next_cursor")
                 if not cursor:
                     break
-                    
-            except requests.exceptions.RequestException as e:
-                print(f"Error fetching Kalshi markets: {e}")
+            except requests.exceptions.RequestException:
                 break
     
     def _normalize_kalshi_market(self, market: Dict) -> Dict:
-        """
-        Normalize a Kalshi market to internal format.
-        
-        Args:
-            market: Raw market data from Kalshi API
-        
-        Returns:
-            Normalized market dictionary
-        """
         return {
             "id": market.get("ticker", ""),
             "platform": "Kalshi",
@@ -153,25 +99,12 @@ class KalshiAPI:
 
 
 class PolymarketAPI:
-    """Client for Polymarket API."""
-
-    BASE_URL = "https://gamma-api.polymarket.com"  # Correct base URL
+    BASE_URL = "https://gamma-api.polymarket.com"
 
     def __init__(self):
-        """Initialize Polymarket API client."""
         pass
 
     def _make_request(self, endpoint: str, params: Optional[Dict] = None) -> List[Dict]:
-        """
-        Make request to Polymarket API.
-
-        Args:
-            endpoint: API endpoint path
-            params: Query parameters
-
-        Returns:
-            JSON response (list or dict depending on endpoint)
-        """
         url = f"{self.BASE_URL}{endpoint}"
         headers = {
             "Accept": "application/json",
@@ -183,69 +116,29 @@ class PolymarketAPI:
         return response.json()
 
     def get_all_markets(self) -> Iterator[Dict]:
-        """
-        Retrieve all active markets from Polymarket.
-
-        Yields:
-            Normalized market dictionaries
-        """
         try:
-            # Polymarket's API returns all markets in a single call
-            # The endpoint is /markets with optional filters
-            params = {
-                "closed": "false",  # Only active markets
-                "limit": 100  # Adjust as needed
-            }
-
+            params = {"closed": "false", "limit": 2000}
             markets = self._make_request("/markets", params=params)
-
-            # The API returns a list directly
             if isinstance(markets, list):
                 for market in markets:
-                    # Filter for active markets
                     if market.get("active", False) and not market.get("closed", True):
                         yield self._normalize_polymarket_market(market)
-            else:
-                print(f"Unexpected response format from Polymarket: {type(markets)}")
-
-        except requests.exceptions.RequestException as e:
-            print(f"Error fetching Polymarket markets: {e}")
-            if hasattr(e, 'response') and e.response is not None:
-                print(f"Response status: {e.response.status_code}")
-                print(f"Response body: {e.response.text[:500]}")
+        except requests.exceptions.RequestException:
+            pass
 
     def _normalize_polymarket_market(self, market: Dict) -> Dict:
-        """
-        Normalize a Polymarket market to internal format.
-
-        Args:
-            market: Raw market data from Polymarket API
-
-        Returns:
-            Normalized market dictionary
-        """
-        # Extract ID - try multiple possible field names
-        market_id = (market.get("condition_id") or
-                    market.get("conditionId") or
-                    market.get("id") or
-                    market.get("market_id") or "")
-
-        # Extract title/question
-        title = (market.get("question") or
-                market.get("title") or
-                market.get("description", ""))
-
-        # Extract status
+        market_id = (market.get("condition_id") or market.get("conditionId") or 
+                    market.get("id") or market.get("market_id") or "")
+        title = (market.get("question") or market.get("title") or market.get("description", ""))
+        
         if market.get("closed", False):
             status = "closed"
         elif market.get("active", False):
             status = "active"
         else:
             status = "unknown"
-
-        # Extract subtitle - Polymarket may have this in various fields
-        yes_sub_title = (market.get("outcomePrices") or
-                        market.get("outcome") or
+        
+        yes_sub_title = (market.get("outcomePrices") or market.get("outcome") or 
                         market.get("description", ""))
 
         return {
@@ -258,9 +151,6 @@ class PolymarketAPI:
 
 
 class MarketPreprocessor:
-    """Preprocesses and normalizes market data for comparison."""
-    
-    # Common stopwords and non-informative tokens
     STOPWORDS = {
         'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from',
         'has', 'he', 'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the',
@@ -272,7 +162,6 @@ class MarketPreprocessor:
         'find', 'down', 'day', 'did', 'get', 'come', 'made', 'may', 'part'
     }
     
-    # Financial and political terms to preserve
     FINANCIAL_TERMS = {
         'federal reserve', 'fed', 'fomc', 'interest rate', 'inflation', 'cpi',
         'gdp', 'unemployment', 'jobs report', 'nfp', 'nonfarm payrolls',
@@ -286,7 +175,6 @@ class MarketPreprocessor:
         'caucus', 'impeachment', 'supreme court', 'scotus', 'cabinet'
     }
     
-    # Date patterns
     DATE_PATTERNS = [
         (r'\b(Jan|January|Feb|February|Mar|March|Apr|April|May|Jun|June|Jul|July|Aug|August|Sep|September|Oct|October|Nov|November|Dec|December)\s+(\d{1,2}),?\s+(\d{4})\b', '%B %d %Y'),
         (r'\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b', '%m/%d/%Y'),
@@ -295,7 +183,6 @@ class MarketPreprocessor:
         (r'\b(\d{1,2})[/-](\d{1,2})[/-](\d{2})\b', '%m/%d/%y'),
     ]
     
-    # Entity patterns for extraction
     ORGANIZATION_PATTERNS = [
         r'\b(Federal Reserve|Fed|FOMC|ECB|European Central Bank|Bank of England|BOJ|Bank of Japan)\b',
         r'\b(SEC|FDA|EPA|DOJ|FBI|CIA|NSA|DHS)\b',
@@ -303,9 +190,7 @@ class MarketPreprocessor:
         r'\b(Democratic Party|Republican Party|GOP|DNC|RNC)\b',
     ]
     
-    PERSON_PATTERNS = [
-        r'\b([A-Z][a-z]+ [A-Z][a-z]+)\b',  # Full names
-    ]
+    PERSON_PATTERNS = [r'\b([A-Z][a-z]+ [A-Z][a-z]+)\b']
     
     LOCATION_PATTERNS = [
         r'\b(United States|USA|US|America|China|Japan|Germany|UK|United Kingdom|France|Italy|Spain|Canada|Mexico|Brazil|India|Russia)\b',
@@ -318,42 +203,19 @@ class MarketPreprocessor:
     ]
     
     def clean_text(self, text: str) -> str:
-        """
-        Clean and normalize text by converting to lowercase, removing punctuation,
-        normalizing whitespace, and removing non-informative tokens.
-        
-        Args:
-            text: Raw text to clean
-            
-        Returns:
-            Cleaned and normalized text
-        """
         if not text:
             return ""
         
-        # Convert to lowercase
         text = text.lower()
-        
-        # Remove URLs
         text = re.sub(r'http[s]?://(?:[a-zA-Z]|[0-9]|[$-_@.&+]|[!*\\(\\),]|(?:%[0-9a-fA-F][0-9a-fA-F]))+', '', text)
-        
-        # Remove email addresses
         text = re.sub(r'\S+@\S+', '', text)
-        
-        # Replace punctuation with spaces (preserve some meaningful punctuation)
         text = re.sub(r'[^\w\s\-]', ' ', text)
-        
-        # Normalize whitespace
         text = re.sub(r'\s+', ' ', text)
         text = text.strip()
         
-        # Split into tokens
         tokens = text.split()
-        
-        # Filter out stopwords but preserve meaningful terms
         cleaned_tokens = []
         for token in tokens:
-            # Keep if it's a financial/political term or not a stopword
             if (len(token) > 2 and token not in self.STOPWORDS) or \
                any(term in token for term in self.FINANCIAL_TERMS) or \
                any(term in token for term in self.POLITICAL_TERMS):
@@ -362,84 +224,55 @@ class MarketPreprocessor:
         return ' '.join(cleaned_tokens)
     
     def extract_date(self, text: str) -> Optional[str]:
-        """
-        Extract and standardize dates from text.
-        
-        Args:
-            text: Text that may contain dates
-            
-        Returns:
-            ISO format date string (YYYY-MM-DD) or None
-        """
         if not text:
             return None
         
         current_year = datetime.now().year
-        
         for pattern, date_format in self.DATE_PATTERNS:
             matches = re.finditer(pattern, text, re.IGNORECASE)
             for match in matches:
                 try:
                     date_str = match.group(0)
-                    # Try to parse the date
                     if '%Y' in date_format:
                         dt = datetime.strptime(date_str, date_format)
                     else:
-                        # For dates without year, assume current or next year
                         dt = datetime.strptime(date_str, date_format)
                         dt = dt.replace(year=current_year)
                         if dt < datetime.now():
                             dt = dt.replace(year=current_year + 1)
-                    
                     return dt.strftime('%Y-%m-%d')
                 except (ValueError, AttributeError):
                     continue
-        
         return None
     
     def extract_entities(self, text: str) -> List[str]:
-        """
-        Extract entities (organizations, people, locations, events) from text.
-        
-        Args:
-            text: Text to extract entities from
-            
-        Returns:
-            List of normalized entity strings
-        """
         if not text:
             return []
         
         entities = set()
         text_lower = text.lower()
         
-        # Extract organizations
         for pattern in self.ORGANIZATION_PATTERNS:
             matches = re.finditer(pattern, text, re.IGNORECASE)
             for match in matches:
                 entities.add(match.group(0).lower())
         
-        # Extract people (full names)
         matches = re.finditer(self.PERSON_PATTERNS[0], text)
         for match in matches:
             name = match.group(0).lower()
-            # Filter out common false positives
             if name not in ['will be', 'will have', 'will not']:
                 entities.add(name)
         
-        # Extract locations
         for pattern in self.LOCATION_PATTERNS:
             matches = re.finditer(pattern, text, re.IGNORECASE)
             for match in matches:
                 entities.add(match.group(0).lower())
         
-        # Extract events
         for pattern in self.EVENT_PATTERNS:
             matches = re.finditer(pattern, text_lower)
             for match in matches:
                 entities.add(match.group(0).lower())
         
-        # Extract financial/political terms
         for term in self.FINANCIAL_TERMS:
             if term in text_lower:
                 entities.add(term)
@@ -451,17 +284,7 @@ class MarketPreprocessor:
         return sorted(list(entities))
     
     def normalize_status(self, status: str) -> str:
-        """
-        Normalize status field to standard values.
-        
-        Args:
-            status: Raw status string
-            
-        Returns:
-            Normalized status: 'active', 'closed', or 'unknown'
-        """
         status_lower = status.lower() if status else ""
-        
         if status_lower in ['active', 'open', 'tradable', 'live']:
             return 'active'
         elif status_lower in ['closed', 'resolved', 'settled', 'ended']:
@@ -470,29 +293,9 @@ class MarketPreprocessor:
             return 'unknown'
     
     def is_active(self, status: str) -> bool:
-        """
-        Check if market is active/tradable.
-        
-        Args:
-            status: Market status
-            
-        Returns:
-            True if market is active
-        """
-        normalized = self.normalize_status(status)
-        return normalized == 'active'
+        return self.normalize_status(status) == 'active'
     
     def preprocess_market(self, market: Dict, filter_inactive: bool = True) -> Optional[Dict]:
-        """
-        Preprocess and normalize a single market.
-        
-        Args:
-            market: Raw market dictionary
-            filter_inactive: If True, filter out inactive markets
-            
-        Returns:
-            Preprocessed market dictionary or None if filtered out
-        """
         # Filter inactive markets if requested
         if filter_inactive and not self.is_active(market.get('status', '')):
             return None
@@ -550,23 +353,13 @@ class MarketFeatureExtractor:
     """Extracts features for matching markets across platforms."""
     
     def __init__(self, model_name: str = 'all-MiniLM-L6-v2'):
-        """
-        Initialize the feature extractor.
-        
-        Args:
-            model_name: Name of the sentence transformer model to use
-        """
         self.embedding_model = None
         self.use_fallback = False
         
         if SENTENCE_TRANSFORMERS_AVAILABLE:
             try:
-                print(f"Loading embedding model: {model_name}...")
                 self.embedding_model = SentenceTransformer(model_name)
-                print("Embedding model loaded successfully.")
-            except Exception as e:
-                print(f"Warning: Could not load sentence transformer model: {e}")
-                print("Using fallback TF-IDF based embedding method.")
+            except Exception:
                 self.use_fallback = True
         else:
             self.use_fallback = True
@@ -575,83 +368,45 @@ class MarketFeatureExtractor:
         self.embedding_cache: Dict[str, np.ndarray] = {}
     
     def _get_text_embedding_fallback(self, text: str) -> np.ndarray:
-        """
-        Fallback embedding method using simple word frequency.
-        
-        Args:
-            text: Text to embed
-            
-        Returns:
-            Embedding vector
-        """
-        # Simple bag-of-words style embedding
         words = text.lower().split()
-        # Create a simple frequency-based vector (normalized)
         word_counts = {}
         for word in words:
             word_counts[word] = word_counts.get(word, 0) + 1
         
-        # Normalize
         total = sum(word_counts.values())
         if total == 0:
-            return np.zeros(100)  # Return zero vector
+            return np.zeros(100)
         
-        # Create a simple hash-based embedding
         embedding = np.zeros(100)
         for word, count in word_counts.items():
-            # Use hash to map words to dimensions
             idx = hash(word) % 100
             embedding[idx] += count / total
         
         return embedding / np.linalg.norm(embedding) if np.linalg.norm(embedding) > 0 else embedding
     
     def get_text_embedding(self, text: str) -> np.ndarray:
-        """
-        Generate text embedding for semantic similarity.
-        
-        Args:
-            text: Text to embed
-            
-        Returns:
-            Embedding vector as numpy array
-        """
         if not text:
             text = ""
         
-        # Check cache
-        cache_key = text[:100]  # Use first 100 chars as key
+        cache_key = text[:100]
         if cache_key in self.embedding_cache:
             return self.embedding_cache[cache_key]
         
-        # Generate embedding
         if self.use_fallback or self.embedding_model is None:
             embedding = self._get_text_embedding_fallback(text)
         else:
             embedding = self.embedding_model.encode(text, convert_to_numpy=True)
         
-        # Cache it
         self.embedding_cache[cache_key] = embedding
         return embedding
     
     def compute_semantic_similarity(self, text1: str, text2: str) -> float:
-        """
-        Compute semantic similarity between two texts using embeddings.
-        
-        Args:
-            text1: First text
-            text2: Second text
-            
-        Returns:
-            Similarity score between 0 and 1
-        """
         if not text1 or not text2:
             return 0.0
         
-        # Combine title and subtitle for each market
         embedding1 = self.get_text_embedding(text1)
         embedding2 = self.get_text_embedding(text2)
         
-        # Compute cosine similarity
         similarity = cosine_similarity(
             embedding1.reshape(1, -1),
             embedding2.reshape(1, -1)
@@ -856,7 +611,6 @@ class MarketFeatureExtractor:
         features_list = []
         total_pairs = len(polymarket_markets) * len(kalshi_markets)
         
-        print(f"\nExtracting features for {total_pairs} market pairs...")
         
         pair_count = 0
         for poly_market in polymarket_markets:
@@ -864,11 +618,6 @@ class MarketFeatureExtractor:
                 features = self.extract_features(poly_market, kalshi_market)
                 features_list.append(features)
                 pair_count += 1
-                
-                if pair_count % 100 == 0:
-                    print(f"  Processed {pair_count}/{total_pairs} pairs...")
-        
-        print(f"Feature extraction complete: {len(features_list)} pairs processed.")
         
         return features_list
 
@@ -1043,18 +792,12 @@ class MarketMatcher:
                 matches.append(match)
             
             processed_count += 1
-            if processed_count % 10 == 0:
-                print(f"  Processed {processed_count}/{len(polymarket_groups)} Polymarket markets...")
         
-        # Sort all matches by confidence (descending)
+        matches.sort(key=lambda x: x['confidence_score'], reverse=True)
         matches.sort(key=lambda x: x['confidence_score'], reverse=True)
         
         self.matches = matches
         
-        print(f"\nMatching complete:")
-        print(f"  Total matches found: {len(matches)}")
-        print(f"  High-confidence matches (≥{self.high_confidence_threshold}): {sum(1 for m in matches if m['confidence_score'] >= self.high_confidence_threshold)}")
-        print(f"  Medium-confidence matches (≥{self.min_confidence_threshold}): {sum(1 for m in matches if self.min_confidence_threshold <= m['confidence_score'] < self.high_confidence_threshold)}")
         
         return matches
     
@@ -1381,44 +1124,24 @@ class MarketDataFetcher:
         self.matches: List[Dict] = []
         self.formatted_matches: List[Dict] = []
     
-    def fetch_all_markets(self, kalshi_limit: int = 1000, polymarket_limit: int = 1000) -> List[Dict]:
-        """
-        Fetch markets from both platforms and normalize them.
-        Fetches specified number from each platform.
-        
-        Args:
-            kalshi_limit: Number of markets to fetch from Kalshi (default: 1000)
-            polymarket_limit: Number of markets to fetch from Polymarket (default: 1000)
-        
-        Returns:
-            List of normalized market dictionaries
-        """
-        print(f"Fetching {kalshi_limit} markets from Kalshi and {polymarket_limit} from Polymarket...")
-        
-        print("\nFetching markets from Kalshi...")
+    def fetch_all_markets(self, kalshi_limit: int = 2000, polymarket_limit: int = 2000) -> List[Dict]:
         kalshi_count = 0
         for market in self.kalshi_client.get_all_markets():
             if kalshi_count >= kalshi_limit:
                 break
             self.markets.append(market)
             kalshi_count += 1
-            if kalshi_count % 10 == 0:
-                print(f"  Fetched {kalshi_count}/{kalshi_limit} Kalshi markets...")
+            if kalshi_count % 100 == 0:
+                print(f"Fetched {kalshi_count}/{kalshi_limit} Kalshi markets...")
         
-        print(f"Total Kalshi markets: {kalshi_count}")
-        
-        print("\nFetching markets from Polymarket...")
         polymarket_count = 0
         for market in self.polymarket_client.get_all_markets():
             if polymarket_count >= polymarket_limit:
                 break
             self.markets.append(market)
             polymarket_count += 1
-            if polymarket_count % 10 == 0:
-                print(f"  Fetched {polymarket_count}/{polymarket_limit} Polymarket markets...")
-        
-        print(f"Total Polymarket markets: {polymarket_count}")
-        print(f"\nTotal markets fetched: {len(self.markets)}")
+            if polymarket_count % 100 == 0:
+                print(f"Fetched {polymarket_count}/{polymarket_limit} Polymarket markets...")
         
         return self.markets
     
@@ -1441,17 +1164,10 @@ class MarketDataFetcher:
         Returns:
             List of preprocessed market dictionaries
         """
-        print("\nPreprocessing and normalizing markets...")
         self.preprocessed_markets = self.preprocessor.preprocess_markets(
             self.markets, 
             filter_inactive=filter_inactive
         )
-        
-        print(f"Preprocessed {len(self.preprocessed_markets)} markets")
-        if filter_inactive:
-            filtered_count = len(self.markets) - len(self.preprocessed_markets)
-            if filtered_count > 0:
-                print(f"Filtered out {filtered_count} inactive markets")
         
         return self.preprocessed_markets
     
@@ -1616,82 +1332,11 @@ yZl+BQKBgQDCVQ0K4CppBCRFpujoliSG7x4pd91QKloRMhC/AwdoWmVxi6zpd+WQ
 In6pH4cspKQ/EVb/idWsHn/9wE0e5C1U45uQ61ahTxnlAiQMhPcUEg==
 -----END RSA PRIVATE KEY-----"""
     
-    # Initialize fetcher
     fetcher = MarketDataFetcher(KALSHI_API_KEY_ID, KALSHI_PRIVATE_KEY)
-    
-    # Fetch all markets
     markets = fetcher.fetch_all_markets()
-    
-    # Print summary
-    print("\n" + "="*60)
-    print("MARKET FETCHING SUMMARY")
-    print("="*60)
-    
-    kalshi_markets = [m for m in markets if m["platform"] == "Kalshi"]
-    polymarket_markets = [m for m in markets if m["platform"] == "Polymarket"]
-    
-    print(f"Kalshi markets: {len(kalshi_markets)}")
-    print(f"Polymarket markets: {len(polymarket_markets)}")
-    print(f"Total markets: {len(markets)}")
-    
-    # Preprocess and normalize markets
     preprocessed_markets = fetcher.preprocess_all_markets(filter_inactive=True)
-    
-    print("\n" + "="*60)
-    print("PREPROCESSING SUMMARY")
-    print("="*60)
-    
-    preprocessed_kalshi = [m for m in preprocessed_markets if m["platform"] == "Kalshi"]
-    preprocessed_polymarket = [m for m in preprocessed_markets if m["platform"] == "Polymarket"]
-    
-    print(f"Preprocessed Kalshi markets: {len(preprocessed_kalshi)}")
-    print(f"Preprocessed Polymarket markets: {len(preprocessed_polymarket)}")
-    print(f"Total preprocessed markets: {len(preprocessed_markets)}")
-    
-    # Extract features for all market pairs
-    print("\n" + "="*60)
-    print("FEATURE EXTRACTION")
-    print("="*60)
-    
     market_features = fetcher.extract_all_features()
-    
-    if market_features:
-        print(f"\nExtracted features for {len(market_features)} market pairs")
-    else:
-        print("No features extracted. Make sure you have markets from both platforms.")
-    
-    # Find matches between markets
-    print("\n" + "="*60)
-    print("MARKET MATCHING")
-    print("="*60)
-    
     matches = fetcher.find_matches(allow_multiple_matches=True)
-    
-    # Always output matches JSON file, even if empty
-    print("\n" + "="*60)
-    print("OUTPUTTING MATCHES")
-    print("="*60)
-    
-    formatted_matches = fetcher.export_matches_json(
-        output_file="matches.json",
-        include_best_only=False  # Include multiple matches if high confidence
-    )
-    
-    print(f"\nMatches saved to matches.json")
-    print(f"Total matches: {len(formatted_matches)}")
-    
-    if formatted_matches:
-        # Calculate summary statistics
-        confidences = [m['confidence'] for m in formatted_matches]
-        high_conf = sum(1 for c in confidences if c >= 0.75)
-        med_conf = sum(1 for c in confidences if 0.50 <= c < 0.75)
-        low_conf = sum(1 for c in confidences if c < 0.50)
-        
-        print(f"\nMatch Summary:")
-        print(f"  High confidence (≥0.75): {high_conf}")
-        print(f"  Medium confidence (0.50-0.75): {med_conf}")
-        print(f"  Low confidence (<0.50): {low_conf}")
-        print(f"  Average confidence: {sum(confidences) / len(confidences):.4f}")
-    else:
-        print("\nNo matches found. Output file contains empty array.")
+    formatted_matches = fetcher.export_matches_json(output_file="matches.json", include_best_only=False)
+    print(f"Matches saved: {len(formatted_matches)}")
 
