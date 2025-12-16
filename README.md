@@ -200,7 +200,7 @@ The matching system operates in five stages:
 Install required packages:
 
 ```bash
-pip install -r requirements.txt
+pip install requests cryptography sentence-transformers numpy scikit-learn
 ```
 
 Required packages:
