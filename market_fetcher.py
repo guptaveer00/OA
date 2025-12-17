@@ -330,16 +330,7 @@ class MarketPreprocessor:
         return preprocessed
     
     def preprocess_markets(self, markets: List[Dict], filter_inactive: bool = True) -> List[Dict]:
-        """
-        Preprocess a list of markets.
         
-        Args:
-            markets: List of raw market dictionaries
-            filter_inactive: If True, filter out inactive markets
-            
-        Returns:
-            List of preprocessed market dictionaries
-        """
         preprocessed = []
         for market in markets:
             processed = self.preprocess_market(market, filter_inactive)
@@ -350,7 +341,6 @@ class MarketPreprocessor:
 
 
 class MarketFeatureExtractor:
-    """Extracts features for matching markets across platforms."""
     
     def __init__(self, model_name: str = 'all-MiniLM-L6-v2'):
         self.embedding_model = None
@@ -417,17 +407,7 @@ class MarketFeatureExtractor:
     
     def compute_date_proximity(self, date1: Optional[str], date2: Optional[str], 
                               max_days: int = 30) -> float:
-        """
-        Compute date proximity score between two dates.
-        
-        Args:
-            date1: First date in YYYY-MM-DD format or None
-            date2: Second date in YYYY-MM-DD format or None
-            max_days: Maximum days difference for full score (default: 30)
-            
-        Returns:
-            Proximity score between 0 and 1
-        """
+    
         if not date1 or not date2:
             # If one or both dates are missing, return low score
             return 0.1 if (date1 or date2) else 0.0
@@ -453,16 +433,7 @@ class MarketFeatureExtractor:
             return 0.0
     
     def compute_entity_overlap(self, entities1: List[str], entities2: List[str]) -> float:
-        """
-        Compute entity overlap score between two entity lists.
         
-        Args:
-            entities1: First list of entities
-            entities2: Second list of entities
-            
-        Returns:
-            Overlap score between 0 and 1
-        """
         if not entities1 or not entities2:
             return 0.0
         
@@ -500,16 +471,7 @@ class MarketFeatureExtractor:
         return min(1.0, float(overlap_score))
     
     def compute_metadata_similarity(self, market1: Dict, market2: Dict) -> float:
-        """
-        Compute metadata-based similarity features.
         
-        Args:
-            market1: First market dictionary
-            market2: Second market dictionary
-            
-        Returns:
-            Metadata similarity score between 0 and 1
-        """
         score = 0.0
         factors = 0
         
@@ -598,16 +560,7 @@ class MarketFeatureExtractor:
     
     def extract_features_for_all_pairs(self, polymarket_markets: List[Dict], 
                                       kalshi_markets: List[Dict]) -> List[Dict]:
-        """
-        Extract features for all possible Polymarket-Kalshi pairs.
         
-        Args:
-            polymarket_markets: List of preprocessed Polymarket markets
-            kalshi_markets: List of preprocessed Kalshi markets
-            
-        Returns:
-            List of feature dictionaries for each pair
-        """
         features_list = []
         total_pairs = len(polymarket_markets) * len(kalshi_markets)
         
@@ -631,18 +584,8 @@ class MarketMatcher:
                  date_weight: float = 0.20,
                  metadata_weight: float = 0.15,
                  min_confidence_threshold: float = 0.50,
-                 high_confidence_threshold: float = 0.75):
-        """
-        Initialize the market matcher with configurable weights and thresholds.
+                 high_confidence_threshold: float = 0.95):
         
-        Args:
-            semantic_weight: Weight for semantic similarity features (default: 0.40)
-            entity_weight: Weight for entity overlap (default: 0.25)
-            date_weight: Weight for date proximity (default: 0.20)
-            metadata_weight: Weight for metadata similarity (default: 0.15)
-            min_confidence_threshold: Minimum confidence to consider a match (default: 0.50)
-            high_confidence_threshold: Threshold for high-confidence matches (default: 0.75)
-        """
         # Normalize weights to sum to 1.0
         total_weight = semantic_weight + entity_weight + date_weight + metadata_weight
         self.semantic_weight = semantic_weight / total_weight
@@ -656,15 +599,7 @@ class MarketMatcher:
         self.matches: List[Dict] = []
     
     def compute_confidence_score(self, features: Dict) -> Tuple[float, Dict]:
-        """
-        Compute confidence score from features using weighted contributions.
         
-        Args:
-            features: Feature dictionary for a market pair
-            
-        Returns:
-            Tuple of (confidence_score, feature_contributions)
-        """
         # Extract feature values
         semantic_sim = features.get('semantic_similarity', 0.0)
         title_sim = features.get('title_similarity', 0.0)
@@ -711,16 +646,7 @@ class MarketMatcher:
     
     def find_matches(self, features_list: List[Dict], 
                     allow_multiple_matches: bool = True) -> List[Dict]:
-        """
-        Find matches between Polymarket and Kalshi markets.
         
-        Args:
-            features_list: List of feature dictionaries for all pairs
-            allow_multiple_matches: If True, allow multiple Kalshi matches per Polymarket
-            
-        Returns:
-            List of match dictionaries with confidence scores and explanations
-        """
         print(f"\nMatching markets from {len(features_list)} feature pairs...")
         
         # Group features by Polymarket ID
@@ -892,16 +818,7 @@ class MatchFormatter:
     
     def format_matches(self, matches: List[Dict], 
                       include_best_only: bool = False) -> List[Dict]:
-        """
-        Format matches into clean, structured output.
         
-        Args:
-            matches: List of match dictionaries from matcher
-            include_best_only: If True, only include best match per Polymarket market
-            
-        Returns:
-            List of formatted match dictionaries
-        """
         if not matches:
             return []
         
